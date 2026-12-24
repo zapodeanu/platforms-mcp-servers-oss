@@ -14,8 +14,6 @@ import httpx
 import logging
 import sys
 import base64
-import pickle
-import numpy as np
 
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
@@ -34,6 +32,7 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
 from logging_config import configure_server_logging
+from openapi_embeddings import load_openapi_embeddings
 
 
 # Repository root for loading local resources and env.
@@ -142,83 +141,16 @@ class CatalystAPIExplorer:
         self._load_or_build_embeddings()
 
     def _load_or_build_embeddings(self):
-        """Load cached embeddings or build new ones"""
-        os.makedirs(self.cache_dir, exist_ok=True)
-
-        # Check if swagger file exists
-        if not os.path.exists(self.swagger_file_path):
-            logging.error(f"Swagger file not found: {self.swagger_file_path}")
-            return
-
-        # Create cache filename based on swagger file modification time
-        swagger_mtime = os.path.getmtime(self.swagger_file_path)
-        cache_file = f"{self.cache_dir}/catalyst_embeddings_{int(swagger_mtime)}.pkl"
-
-        if os.path.exists(cache_file):
-            logging.info(f"Loading cached embeddings from: {cache_file}")
-            try:
-                with open(cache_file, 'rb') as f:
-                    self.embeddings_data = pickle.load(f)
-                logging.info(f"Loaded {len(self.embeddings_data)} cached embeddings")
-                return
-            except Exception as e:
-                logging.warning(f"Failed to load cached embeddings: {e}")
-
-        # Build new embeddings
-        logging.info("Building new embeddings from swagger file...")
-        self._build_embeddings(cache_file)
-
-    def _build_embeddings(self, cache_file: str):
-        """Build embeddings from swagger specification"""
+        """Load the catalog index; declarative tools still work without it."""
         try:
-            with open(self.swagger_file_path, 'r') as f:
-                swagger_spec = json.load(f)
-            paths = swagger_spec.get('paths', {})
-            self.embeddings_data = []
-
-            for path, path_spec in paths.items():
-                for method, operation_spec in path_spec.items():
-                    if method.lower() in ['get', 'post', 'put', 'delete', 'patch']:
-                        # Create rich text for embedding
-                        summary = operation_spec.get('summary', '')
-                        description = operation_spec.get('description', '')
-                        tags = ' '.join(operation_spec.get('tags', []))
-
-                        # Combine multiple text sources for richer embeddings
-                        embedding_text = f"{summary} {description} {path} {tags}"
-
-                        # Generate embedding
-                        embedding = self.model.encode(embedding_text)
-
-                        # Store with metadata
-                        self.embeddings_data.append({
-                            'embedding': embedding,
-                            'metadata': {
-                                'path': path,
-                                'method': method.upper(),
-                                'endpoint_id': f"{method.upper()}:{path}",
-                                'summary': summary,
-                                'description': description,
-                                'tags': operation_spec.get('tags', []),
-                                'operation_id': operation_spec.get('operationId', ''),
-                                'parameters': operation_spec.get('parameters', []),
-                                'category': self._categorize_endpoint(path, operation_spec),
-                                'embedding_text': embedding_text
-                            }
-                        })
-
-            # Cache the embeddings
-            try:
-                with open(cache_file, 'wb') as f:
-                    pickle.dump(self.embeddings_data, f)
-                logging.info(f"Cached {len(self.embeddings_data)} embeddings to: {cache_file}")
-            except Exception as e:
-                logging.warning(f"Failed to cache embeddings: {e}")
-
-            logging.info(f"Built {len(self.embeddings_data)} embeddings")
-
-        except Exception as e:
-            logging.error(f"Failed to build embeddings: {e}")
+            self.embeddings_data = load_openapi_embeddings(
+                self.swagger_file_path, self.cache_dir, "catalyst", self.model,
+                self._categorize_endpoint,
+            )
+        except FileNotFoundError:
+            logging.error("Catalyst Center OpenAPI spec not found: %s", self.swagger_file_path)
+        except Exception as exc:
+            logging.error("Failed to build Catalyst Center API embeddings: %s", exc)
 
     def _categorize_endpoint(self, path: str, operation_spec: dict):
         """Categorize API endpoint based on path and operation"""

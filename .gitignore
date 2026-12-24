@@ -29,6 +29,7 @@ environment.env
 *.pid.lock
 
 # Local caches
+/embeddings_assets/*.npz
 
 # Logs and analytics artifacts
 *.log

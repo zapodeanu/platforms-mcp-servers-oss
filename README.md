@@ -146,6 +146,8 @@ Analytics intent:
 
    Then update credentials and endpoints in `environment.env`.
 
+   For full API Explorer coverage, install the two local JSON catalogs described in [API docs source](#api-docs-source).
+
 3. **Run Servers (choose one mode)**
 
    Use one of the following approaches:
@@ -244,27 +246,18 @@ Expected:
 
 ### API docs source
 
-- API Explorer coverage relies on local OpenAPI/Swagger files in `Resources/`.
-- OpenAPI files are intentionally not committed in this OSS repo.
-- For updates, download the latest specs from Cisco DevNet and place them as follows:
-  - **Catalyst Center**: [https://developer.cisco.com/docs/catalyst-center/3-1-3/overview/](https://developer.cisco.com/docs/catalyst-center/3-1-3/overview/) -> `Resources/catalyst_center_openapi.json`
-  - **Meraki**: [https://developer.cisco.com/meraki/api-v1/overview/](https://developer.cisco.com/meraki/api-v1/overview/) -> `Resources/meraki_openapi.json`
+- **Catalyst Center:** Use an OpenAPI JSON export from your appliance or download the matching release from the [Cisco Catalyst Center API docs](https://developer.cisco.com/docs/catalyst-center/). Save it as `Resources/catalyst_center_openapi.json`. Tested with an appliance export from 3.2.4. The explorer uses one catalog for all clusters, so confirm that the target cluster supports a discovered endpoint before using it.
+- **Meraki:** Save the [Dashboard API 1.77.0 OpenAPI v3 document](https://raw.githubusercontent.com/meraki/openapi/v1.77.0/openapi/spec3.json) as `Resources/meraki_openapi.json`.
 
-### Regenerate explorer embeddings from updated OpenAPI specs
+These files are intentionally ignored by Git. Without them, the YAML-defined tools still register, Meraki search uses a small built-in catalog, and Catalyst Center search is unavailable.
 
-After replacing OpenAPI files, regenerate embeddings with:
+### Refresh explorer embeddings
 
-```bash
-# Optional: refresh local sentence-transformer model cache
-python download_embeddings_model.py
+After replacing a catalog, restart the corresponding HTTP server or relaunch its stdio process. The explorer rebuilds its local `.npz` cache when the JSON contents change. It does not need a vector database, and the active wrappers no longer read the old `.pkl` caches. Run `python download_embeddings_model.py` only if you need to restore the local embedding model.
 
-# Remove old embedding caches so they are rebuilt for new OpenAPI content
-rm -f embeddings_assets/catalyst_embeddings_*.pkl
-rm -f embeddings_assets/meraki_embeddings_*.pkl
+If `/health` works but searches fail, check the server log for the indexed operation count or an OpenAPI/model load error.
 
-# Start servers once; explorers auto-rebuild embeddings from Resources/*openapi*.json
-make up
-```
+Run `python -m unittest discover -s tests -v` to test cache reuse, refresh, and recovery without downloading the specs.
 
 ### Core Configuration Files
 
